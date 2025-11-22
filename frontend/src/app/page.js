@@ -88,7 +88,7 @@ export default function App() {
             />
           </div>
           <div className={`${currentPage === 'admin' ? 'block' : 'hidden'} absolute inset-0`}>
-            <AdminPage stats={stats} />
+            <AdminPage stats={stats}  setStats={setStats}  currentPage={currentPage} />
           </div>
           <div className={`${currentPage === 'settings' ? 'block' : 'hidden'} absolute inset-0`}>
             <SettingPage />

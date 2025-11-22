@@ -20,7 +20,8 @@ export default function ChatPage({ messages, setMessages, onDataUpdate }) {
     if (data.messages) {
       const combined = [];
 
-      data.messages.forEach(m => {
+      // Reverse so the oldest messages are first
+      data.messages.slice().reverse().forEach(m => {
         combined.push({
           from: "user",
           text: m.question

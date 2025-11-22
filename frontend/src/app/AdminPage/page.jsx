@@ -1,16 +1,10 @@
-"use client"; // 🔑 This makes the component client-side
+"use client";
 
 import { useEffect, useState } from "react";
 import { MessageSquare, BarChart3 } from "lucide-react";
 import BiasBadge from "../components/BiasBadge";
 
-export default function AdminPage() {
-  const [stats, setStats] = useState({
-    total: 0,
-    avgLatency: 0,
-    avgBias: 0,
-    recentActivity: []
-  });
+export default function AdminPage({ stats, setStats, currentPage }) {
   const [loading, setLoading] = useState(true);
 
   async function fetchStats() {
@@ -24,9 +18,10 @@ export default function AdminPage() {
         ...data,
         avgLatency: Math.round((data.avgLatency || 0) * 1000),
         avgBias: data.avgBias || 0,
-        recentActivity: data.recentActivity || []
+        recentActivity: data.recentActivity || [],
       };
-      setStats(fixedStats);
+
+      setStats(fixedStats); // update parent state
     } catch (err) {
       console.error("Error fetching stats:", err);
     } finally {
@@ -34,10 +29,12 @@ export default function AdminPage() {
     }
   }
 
-  // fetch stats automatically when the dashboard is accessed
+  // fetch stats whenever dashboard becomes active
   useEffect(() => {
-    fetchStats();
-  }, []);
+    if (currentPage === "admin") {
+      fetchStats();
+    }
+  }, [currentPage]);
 
   return (
     <div className="p-6 space-y-6">
