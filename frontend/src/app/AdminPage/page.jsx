@@ -1,5 +1,7 @@
+"use client"; // 🔑 This makes the component client-side
+
 import { useEffect, useState } from "react";
-import { TrendingUp, MessageSquare, BarChart3, Download, Clock } from "lucide-react";
+import { MessageSquare, BarChart3 } from "lucide-react";
 import BiasBadge from "../components/BiasBadge";
 
 export default function AdminPage() {
@@ -11,30 +13,29 @@ export default function AdminPage() {
   });
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    async function fetchStats() {
-      try {
-        const res = await fetch("/api/user/stats");
-        if (!res.ok) throw new Error("Failed to fetch stats");
-        const data = await res.json();
-        console.log(data)
+  async function fetchStats() {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/user/stats");
+      if (!res.ok) throw new Error("Failed to fetch stats");
+      const data = await res.json();
 
-        // Convert latency seconds → ms and round
-        const fixedStats = {
-          ...data,
-          avgLatency: Math.round((data.avgLatency || 0) * 1000), // sec → ms
-          avgBias: data.avgBias || 0,
-          recentActivity: data.recentActivity || []
-        };
-
-        setStats(fixedStats);
-      } catch (err) {
-        console.error("Error fetching stats:", err);
-      } finally {
-        setLoading(false);
-      }
+      const fixedStats = {
+        ...data,
+        avgLatency: Math.round((data.avgLatency || 0) * 1000),
+        avgBias: data.avgBias || 0,
+        recentActivity: data.recentActivity || []
+      };
+      setStats(fixedStats);
+    } catch (err) {
+      console.error("Error fetching stats:", err);
+    } finally {
+      setLoading(false);
     }
+  }
 
+  // fetch stats automatically when the dashboard is accessed
+  useEffect(() => {
     fetchStats();
   }, []);
 
@@ -48,20 +49,20 @@ export default function AdminPage() {
 
       {/* Main Stats */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-
         {/* Total Queries */}
         <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
             <div>
               <div className="text-sm text-gray-500 font-medium">Total Queries</div>
-              <div className="text-3xl font-bold text-gray-900 mt-1">{loading ? "..." : stats.total}</div>
+              <div className="text-3xl font-bold text-gray-900 mt-1">
+                {loading ? "..." : stats.total}
+              </div>
             </div>
             <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center">
               <MessageSquare className="w-6 h-6 text-blue-600" />
             </div>
           </div>
         </div>
-
 
         {/* Avg Bias Score */}
         <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm hover:shadow-md transition-shadow">
@@ -77,21 +78,21 @@ export default function AdminPage() {
             </div>
           </div>
         </div>
-
       </div>
 
       {/* Recent Activity */}
       <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm">
         <div className="flex items-center justify-between mb-4">
           <h3 className="font-semibold text-gray-900">Recent Activity</h3>
-          
         </div>
 
         <div className="space-y-3">
           {loading ? (
-            Array(3).fill().map((_, i) => (
-              <div key={i} className="h-16 bg-gray-100 rounded-lg animate-pulse" />
-            ))
+            Array(3)
+              .fill()
+              .map((_, i) => (
+                <div key={i} className="h-16 bg-gray-100 rounded-lg animate-pulse" />
+              ))
           ) : stats.recentActivity.length === 0 ? (
             <p className="text-sm text-gray-500 text-center py-4">No recent activity.</p>
           ) : (

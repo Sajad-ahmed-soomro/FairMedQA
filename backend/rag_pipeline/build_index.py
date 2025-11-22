@@ -14,7 +14,7 @@ def chunk_text(text, chunk_size=300, overlap=50):
     return chunks
 
 def build_index():
-    print("🔥 build_index.py started")
+    print("build_index.py started")
     model = SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2')
 
     script_dir = os.path.dirname(os.path.abspath(__file__))

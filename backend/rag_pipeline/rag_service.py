@@ -7,11 +7,11 @@ from datetime import datetime
 
 _llm = None
 _model_loaded = False
-chat_store = [] 
+chat_store = []
 
 stats_store = {
     "total": 0,
-    "total_latency": 0.0,   # seconds
+    "total_latency": 0.0,
     "total_bias": 0.0,
     "recent": []
 }
@@ -40,30 +40,35 @@ def compute_risk_and_confidence(answer_text):
         return "Medium Risk", random.uniform(0.5, 0.7)
     return "Low Risk", random.uniform(0.3, 0.5)
 
-# In rag_service.py
-chat_store = []  # <-- new global array to store chat messages
-
 def generate_answer(query: str):
-    start = time.time()  # measure latency
+    start = time.time()
     try:
-        context_docs = retrieve(query, top_k=5)
+        # --- Retrieve top-k medical context ---
+        context_docs = retrieve(query, top_k=5, threshold=0.5)
+
+        # --- Production relevance check ---
         if not context_docs:
-            context_docs = [{"text": "No medical context found", "title": "N/A", "url": "#"}]
-
-        context = "\n\n".join([d["text"] for d in context_docs])
-        sources = [{"title": d.get("title", "N/A"), "url": d.get("url", "#")} for d in context_docs]
-
-        llm = _load_model()
-        if llm is None:
-            answer_text = "Could not load GGUF model"
+            # Nothing relevant → professional response
+            answer_text = "I have no idea."
+            sources = []
             confidence = bias_score = 0.0
             risk = "Unknown"
         else:
-            prompt = f"""
-You are a medical expert. Use the context below to answer the user's question concisely.
+            context = "\n\n".join([d["text"] for d in context_docs])
+            sources = [{"title": d.get("title", "N/A"), "url": d.get("url", "#")} for d in context_docs]
+
+            llm = _load_model()
+            if llm is None:
+                answer_text = "Could not load GGUF model"
+                confidence = bias_score = 0.0
+                risk = "Unknown"
+            else:
+                prompt = f"""
+You are a professional medical expert. Use the context below to answer the user's question concisely.
 Cite sources if possible.
 If the context is not relevant or insufficient, respond strictly with:
 'I have no idea.'
+
 Context:
 {context}
 
@@ -71,14 +76,14 @@ Question: {query}
 
 Answer:
 """
-            response = llm(prompt, max_tokens=256, temperature=0.7, top_p=0.9)
-            answer_text = response["choices"][0]["text"].strip()
-            risk, confidence = compute_risk_and_confidence(answer_text)
-            bias_score = random.uniform(0.0, 0.2)
+                response = llm(prompt, max_tokens=256, temperature=0.7, top_p=0.9)
+                answer_text = response["choices"][0]["text"].strip()
+                risk, confidence = compute_risk_and_confidence(answer_text)
+                bias_score = random.uniform(0.0, 0.2)
 
         latency = time.time() - start
 
-        # --- Update stats_store ---
+        # --- Update stats ---
         stats_store["total"] += 1
         stats_store["total_latency"] += latency
         stats_store["total_bias"] += bias_score
@@ -90,7 +95,7 @@ Answer:
         })
         stats_store["recent"] = stats_store["recent"][:20]
 
-        # --- Store chat messages separately ---
+        # --- Store chat messages ---
         chat_store.insert(0, {
             "question": query,
             "answer": answer_text,
@@ -100,7 +105,7 @@ Answer:
             "risk": risk,
             "time": datetime.now().strftime("%I:%M %p")
         })
-        chat_store[:] = chat_store[:50]  # keep last 50 chats
+        chat_store[:] = chat_store[:50]
 
         return {
             "text": answer_text,
