@@ -1,15 +1,22 @@
 
 
 export async function POST(req) {
-  const backendUrl=process.env.RAG_SERVICE_URL
+  const backendUrl = process.env.RAG_SERVICE_URL;
   const body = await req.json();
-  
-  const res = await fetch(`${backendUrl}/api/qa/ask`, { 
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+
+  const res = await fetch(`${backendUrl}/api/qa/ask`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  
-  const data = await res.json();
-  return new Response(JSON.stringify(data), { status: 200 });
+
+  return new Response(res.body, {
+    status: res.status,
+    headers: {
+      "Content-Type":
+        res.headers.get("content-type") ?? "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+    },
+  });
 }

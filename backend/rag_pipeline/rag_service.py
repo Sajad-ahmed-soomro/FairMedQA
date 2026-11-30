@@ -40,28 +40,29 @@ def compute_risk_and_confidence(answer_text):
         return "Medium Risk", random.uniform(0.5, 0.7)
     return "Low Risk", random.uniform(0.3, 0.5)
 
-def generate_answer(query: str):
+def generate_answer_events(query: str):
     start = time.time()
     try:
-        # --- Retrieve top-k medical context ---
-        context_docs = retrieve(query, top_k=5, threshold=0.5)
+        context_docs = retrieve(query, top_k=5, threshold=0.4)
+        sources = [
+            {"title": d.get("title", "N/A"), "url": d.get("url", "#")}
+            for d in context_docs
+        ]
+        yield {"type": "sources", "sources": sources}
 
-        # --- Production relevance check ---
         if not context_docs:
-            # Nothing relevant → professional response
             answer_text = "I have no idea."
-            sources = []
             confidence = bias_score = 0.0
             risk = "Unknown"
+            yield {"type": "token", "text": answer_text}
         else:
             context = "\n\n".join([d["text"] for d in context_docs])
-            sources = [{"title": d.get("title", "N/A"), "url": d.get("url", "#")} for d in context_docs]
-
             llm = _load_model()
             if llm is None:
                 answer_text = "Could not load GGUF model"
                 confidence = bias_score = 0.0
                 risk = "Unknown"
+                yield {"type": "token", "text": answer_text}
             else:
                 prompt = f"""
 You are a professional medical expert. Use the context below to answer the user's question concisely.
@@ -76,14 +77,26 @@ Question: {query}
 
 Answer:
 """
-                response = llm(prompt, max_tokens=256, temperature=0.7, top_p=0.9)
-                answer_text = response["choices"][0]["text"].strip()
+                answer_parts = []
+                response = llm(
+                    prompt,
+                    max_tokens=256,
+                    temperature=0.7,
+                    top_p=0.9,
+                    stream=True,
+                )
+                for chunk in response:
+                    token = chunk["choices"][0]["text"]
+                    if token:
+                        answer_parts.append(token)
+                        yield {"type": "token", "text": token}
+
+                answer_text = "".join(answer_parts).strip()
                 risk, confidence = compute_risk_and_confidence(answer_text)
                 bias_score = random.uniform(0.0, 0.2)
 
         latency = time.time() - start
 
-        # --- Update stats ---
         stats_store["total"] += 1
         stats_store["total_latency"] += latency
         stats_store["total_bias"] += bias_score
@@ -95,7 +108,6 @@ Answer:
         })
         stats_store["recent"] = stats_store["recent"][:20]
 
-        # --- Store chat messages ---
         chat_store.insert(0, {
             "question": query,
             "answer": answer_text,
@@ -107,7 +119,8 @@ Answer:
         })
         chat_store[:] = chat_store[:50]
 
-        return {
+        yield {
+            "type": "done",
             "text": answer_text,
             "sources": sources,
             "confidence": round(confidence, 2),
@@ -118,4 +131,19 @@ Answer:
 
     except Exception as e:
         print(f"Error generating answer: {e}")
-        return {"text": f"Error: {str(e)}", "sources": [], "confidence": 0.0, "biasScore": 0.0, "risk": "Unknown", "latency": 0.0}
+        yield {"type": "error", "message": str(e)}
+
+
+def generate_answer(query: str):
+    for event in generate_answer_events(query):
+        if event["type"] == "done":
+            return {key: value for key, value in event.items() if key != "type"}
+        if event["type"] == "error":
+            return {
+                "text": f"Error: {event['message']}",
+                "sources": [],
+                "confidence": 0.0,
+                "biasScore": 0.0,
+                "risk": "Unknown",
+                "latency": 0.0,
+            }

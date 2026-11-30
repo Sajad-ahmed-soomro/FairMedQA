@@ -61,16 +61,37 @@ export default function ChatPage({ messages, setMessages, onDataUpdate }) {
     if (!input.trim() || loading) return;
 
     const q = input.trim();
-    setMessages(prev => [...prev, { from: 'user', text: q }]);
+    const assistantId = crypto.randomUUID();
+    const initialMeta = { sources: [], biasScore: 0, confidence: 0 };
+    setMessages(prev => [
+      ...prev,
+      { from: 'user', text: q },
+      { id: assistantId, from: 'assistant', text: '', meta: initialMeta }
+    ]);
     setInput('');
     setLoading(true);
 
     try {
-      const ans = await mockAskApi(q);
-      setMessages(prev => [...prev, { from: 'assistant', text: ans.text, meta: ans }]);
+      await streamAskApi(q, answer => {
+        setMessages(prev => prev.map(message =>
+          message.id === assistantId
+            ? { ...message, text: answer.text, meta: answer.meta }
+            : message
+        ));
+      });
       onDataUpdate(prev => ({ ...prev, total: prev.total + 1 }));
-    } catch (err) {
-      setMessages(prev => [...prev, { from: 'assistant', text: 'Sorry, an error occurred.' }]);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setMessages(prev => prev.map(item =>
+        item.id === assistantId
+          ? {
+              ...item,
+              text: item.text
+                ? `${item.text}\n\n[Answer interrupted: ${message}]`
+                : `Unable to generate an answer: ${message}`
+            }
+          : item
+      ));
     } finally {
       setLoading(false);
     }
@@ -99,9 +120,11 @@ export default function ChatPage({ messages, setMessages, onDataUpdate }) {
 
       <div ref={messagesRef} className="flex-1 overflow-auto p-6 bg-gray-50">
         {messages.map((m, i) =>
-          m.from === 'assistant' ? renderAssistantMessage(m, i) : <Message key={i} m={m} />
+          m.from === 'assistant'
+            ? m.text && renderAssistantMessage(m, i)
+            : <Message key={i} m={m} />
         )}
-        {loading && (
+        {loading && !messages[messages.length - 1]?.text && (
           <div className="flex justify-start mb-4">
             <div className="bg-gray-50 border border-gray-200 p-4 rounded-2xl">
               <div className="flex items-center gap-2 text-gray-600">
@@ -144,11 +167,71 @@ export default function ChatPage({ messages, setMessages, onDataUpdate }) {
   );
 }
 
-async function mockAskApi(question) {
-  const res = await fetch("/api/qa/ask", {
+async function streamAskApi(question, onUpdate) {
+  const response = await fetch("/api/qa/ask", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question })
   });
-  return res.json();
+  if (!response.ok) {
+    throw new Error(await response.text());
+  }
+  if (!response.body) {
+    throw new Error("The answer stream is unavailable.");
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let text = "";
+  let meta = { sources: [], biasScore: 0, confidence: 0 };
+  let completed = false;
+
+  function processEvent(frame) {
+    const dataLine = frame.split("\n").find(line => line.startsWith("data:"));
+    if (!dataLine) return;
+
+    const event = JSON.parse(dataLine.slice(5).trim());
+    if (event.type === "sources") {
+      meta = { ...meta, sources: event.sources };
+    } else if (event.type === "token") {
+      text += event.text;
+    } else if (event.type === "done") {
+      text = event.text;
+      meta = {
+        sources: event.sources,
+        biasScore: event.biasScore,
+        confidence: event.confidence,
+        risk: event.risk
+      };
+      completed = true;
+    } else if (event.type === "error") {
+      throw new Error(event.message);
+    }
+
+    onUpdate({ text, meta });
+  }
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+
+      let frameEnd = buffer.indexOf("\n\n");
+      while (frameEnd !== -1) {
+        processEvent(buffer.slice(0, frameEnd));
+        buffer = buffer.slice(frameEnd + 2);
+        frameEnd = buffer.indexOf("\n\n");
+      }
+
+      if (done) break;
+    }
+
+    if (buffer.trim()) processEvent(buffer);
+    if (!completed) {
+      throw new Error("The answer stream ended before completion.");
+    }
+  } finally {
+    reader.releaseLock();
+  }
 }

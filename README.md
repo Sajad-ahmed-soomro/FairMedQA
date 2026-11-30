@@ -135,7 +135,7 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 Backend API will be available at:
 
 * Swagger Docs → [http://localhost:8000/docs](http://localhost:8000/docs)
-* QA Endpoint → POST `/api/qa/`
+* QA Endpoint → POST `/api/qa/ask` (streams Server-Sent Events)
 
 ---
 
@@ -158,7 +158,7 @@ http://localhost:3000
 
 ## 💬 **API Usage (Example)**
 
-### **POST /api/qa**
+### **POST /api/qa/ask**
 
 **Request:**
 
@@ -168,15 +168,12 @@ http://localhost:3000
 }
 ```
 
-**Response:**
+**Response (Server-Sent Events):**
 
-```json
-{
-  "answer": "...",
-  "risk": "High Risk",
-  "confidence": 0.87,
-  "sources": [...]
-}
+```text
+data: {"type":"sources","sources":[...]}
+data: {"type":"token","text":"..."}
+data: {"type":"done","text":"...","risk":"High Risk","confidence":0.87,"sources":[...]}
 ```
 
 ---
@@ -186,7 +183,7 @@ http://localhost:3000
 You can test quickly using:
 
 ```
-curl -X POST http://localhost:8000/api/qa \
+curl -N -X POST http://localhost:8000/api/qa/ask \
   -H "Content-Type: application/json" \
   -d '{"question": "What is diabetes?"}'
 ```

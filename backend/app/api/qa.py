@@ -1,41 +1,26 @@
 # app/api/qa.py
-from fastapi import APIRouter, HTTPException
-import traceback
-from typing import Any, Dict
-from starlette.concurrency import run_in_threadpool
+import json
 
-from app.models.answer import AnswerRequest, AnswerResponse
-from rag_pipeline.rag_service import generate_answer, stats_store, chat_store
+from fastapi import APIRouter
+from fastapi.responses import StreamingResponse
+
+from app.models.answer import AnswerRequest
+from rag_pipeline.rag_service import generate_answer_events, stats_store, chat_store
 
 router = APIRouter()
 
 
-def _normalize_answer(raw: Any) -> Dict:
-    """Ensure the response is a dict compatible with AnswerResponse."""
-    if isinstance(raw, str):
-        return {"answer": raw, "sources": []}
-    if isinstance(raw, dict):
-        return raw
-    if hasattr(raw, "answer"):
-        out = {"answer": getattr(raw, "answer")}
-        out["sources"] = getattr(raw, "sources", [])
-        return out
-    return {"answer": str(raw), "sources": []}
-
-
-@router.post("/ask", response_model=AnswerResponse)
+@router.post("/ask")
 async def ask_question(request: AnswerRequest):
-    try:
-        raw_answer = await run_in_threadpool(generate_answer, request.question)
-        normalized = _normalize_answer(raw_answer)
-        return normalized
+    def stream_events():
+        for event in generate_answer_events(request.question):
+            yield f"data: {json.dumps(event)}\n\n"
 
-    except Exception as e:
-        tb = traceback.format_exc()
-        print("Exception in /ask -> generate_answer:\n", tb)
-        raise HTTPException(
-            status_code=500, detail="Internal server error while generating answer"
-        )
+    return StreamingResponse(
+        stream_events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/stats")
